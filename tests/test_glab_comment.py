@@ -176,3 +176,45 @@ class TestFindDuplicates:
 
     def test_tolerates_a_discussion_with_no_notes(self):
         assert gc.find_duplicates([{"id": "d1", "notes": []}], "api/app.py", 12) == []
+
+
+def _thread(discussion_id, *bodies):
+    return {
+        "id": discussion_id,
+        "notes": [{"body": body, "system": False} for body in bodies],
+    }
+
+
+class TestCheckReplies:
+    def test_a_reply_to_an_existing_thread_is_ready(self):
+        items = [{"path": None, "line": None, "reply": "d1", "body": "Fixed."}]
+        ready, problems = gc.check_items(items, {}, [_thread("d1", "Ryan asks.")], False)
+        assert problems == []
+        assert ready[0]["reply"] == "d1"
+
+    def test_a_reply_to_an_unknown_thread_is_blocked(self):
+        items = [{"path": None, "line": None, "reply": "nope", "body": "Fixed."}]
+        ready, problems = gc.check_items(items, {}, [_thread("d1", "x")], False)
+        assert ready == []
+        assert "nope" in problems[0]
+
+    def test_a_thread_that_already_has_a_claude_reply_is_blocked(self):
+        thread = _thread("d1", "Ryan asks.", f"{gc.MARKER}\n\nFixed.")
+        items = [{"path": None, "line": None, "reply": "d1", "body": "Again."}]
+        ready, problems = gc.check_items(items, {}, [thread], False)
+        assert ready == []
+        assert "already" in problems[0]
+
+    def test_allow_duplicate_lets_a_second_claude_reply_through(self):
+        thread = _thread("d1", "Ryan asks.", f"{gc.MARKER}\n\nFixed.")
+        items = [{"path": None, "line": None, "reply": "d1", "body": "Again."}]
+        ready, problems = gc.check_items(items, {}, [thread], True)
+        assert problems == [] and len(ready) == 1
+
+
+class TestReplyEndpoint:
+    def test_a_reply_posts_to_the_thread_notes(self):
+        item = {"reply": "d1", "anchor": None, "body": "Fixed."}
+        endpoint, payload = gc.reply_request(7, item)
+        assert endpoint == "projects/:id/merge_requests/7/discussions/d1/notes"
+        assert payload == {"body": f"{gc.MARKER}\n\nFixed."}

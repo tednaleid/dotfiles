@@ -258,11 +258,21 @@ def load_items(args):
         raw = json.loads(Path(args.manifest).read_text())
         return [
             {
-                "path": item["file"],
-                "line": item["line"],
+                "path": item.get("file"),
+                "line": item.get("line"),
                 "body": item.get("body") or Path(item["body_file"]).read_text(),
+                "reply": item.get("reply"),
             }
             for item in raw
+        ]
+    if args.reply:
+        return [
+            {
+                "path": None,
+                "line": None,
+                "reply": args.reply,
+                "body": read_body(args.body_file),
+            }
         ]
     if args.general:
         return [{"path": None, "line": None, "body": read_body(args.body_file)}]
@@ -270,10 +280,33 @@ def load_items(args):
     return [{"path": path, "line": int(line), "body": read_body(args.body_file)}]
 
 
+def reply_problem(discussions, discussion_id, allow_duplicate):
+    """Why a reply to this thread cannot be posted, or None when it can."""
+    thread = next((d for d in discussions if d["id"] == discussion_id), None)
+    if thread is None:
+        return f"thread {discussion_id}: not on this MR"
+    marked = any(
+        MARKER_PROBE in note.get("body", "") for note in thread.get("notes") or []
+    )
+    if marked and not allow_duplicate:
+        return (
+            f"thread {discussion_id} already has a From Claude note; "
+            "pass --allow-duplicate to post anyway"
+        )
+    return None
+
+
 def check_items(items, index, discussions, allow_duplicate):
     """Resolve every anchor before anything is posted. Returns (ready, problems)."""
     ready, problems = [], []
     for item in items:
+        if item.get("reply"):
+            problem = reply_problem(discussions, item["reply"], allow_duplicate)
+            if problem:
+                problems.append(problem)
+            else:
+                ready.append({**item, "anchor": None, "old_path": None})
+            continue
         if item["path"] is None:
             ready.append({**item, "anchor": None, "old_path": None})
             continue
@@ -301,8 +334,16 @@ def check_items(items, index, discussions, allow_duplicate):
     return ready, problems
 
 
+def reply_request(iid, item):
+    """Endpoint and payload for a reply inside an existing thread."""
+    endpoint = f"projects/:id/merge_requests/{iid}/discussions/{item['reply']}/notes"
+    return endpoint, {"body": ensure_marker(item["body"])}
+
+
 def post_one(iid, item, shas):
-    if item["anchor"] is None:
+    if item.get("reply"):
+        endpoint, payload = reply_request(iid, item)
+    elif item["anchor"] is None:
         payload = {"body": ensure_marker(item["body"])}
         endpoint = f"projects/:id/merge_requests/{iid}/notes"
     else:
@@ -317,6 +358,8 @@ def post_one(iid, item, shas):
 
 
 def describe(item):
+    if item.get("reply"):
+        return f"reply in thread {item['reply']}"
     if item["path"] is None:
         return "general note"
     return f"{item['path']}:{item['line']}"
@@ -329,7 +372,10 @@ def main():
     parser.add_argument("target", nargs="?", help="FILE:LINE anchor in the new file")
     parser.add_argument("--mr", help="MR iid; inferred from the branch when omitted")
     parser.add_argument("--body-file", help="markdown body, or - for stdin")
-    parser.add_argument("--manifest", help="JSON array of {file, line, body|body_file}")
+    parser.add_argument(
+        "--manifest", help="JSON array of {file, line | reply, body | body_file}"
+    )
+    parser.add_argument("--reply", help="discussion id of a thread to reply in")
     parser.add_argument(
         "--general", action="store_true", help="post an unpositioned MR note"
     )
@@ -341,8 +387,8 @@ def main():
     )
     args = parser.parse_args()
 
-    if not (args.manifest or args.general or args.target):
-        parser.error("give a FILE:LINE target, --manifest, or --general")
+    if not (args.manifest or args.general or args.reply or args.target):
+        parser.error("give a FILE:LINE target, --manifest, --reply, or --general")
 
     iid = resolve_mr(args.mr)
     items = load_items(args)
@@ -378,11 +424,12 @@ def main():
         response = post_one(iid, item, shas)
         note = (response.get("notes") or [response])[0]
         position = note.get("position") or {}
-        landed = (
-            f"{position['new_path']}:{position['new_line']}"
-            if position
-            else "general note"
-        )
+        if item.get("reply"):
+            landed = describe(item)
+        elif position:
+            landed = f"{position['new_path']}:{position['new_line']}"
+        else:
+            landed = "general note"
         if response.get("id"):
             print(f"OK       {landed}  id={response['id']}")
         else:
