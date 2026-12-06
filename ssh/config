@@ -10,7 +10,7 @@ Host *
     User tednaleid
     AddKeysToAgent yes
     UseKeychain yes
-    IdentityFile ~/.ssh/id_ed25519
+    IdentityFile ~/.ssh/id_ecdsa
     ServerAliveInterval 60
     KexAlgorithms ^mlkem768x25519-sha256,sntrup761x25519-sha512
     LogLevel QUIET
