@@ -108,7 +108,7 @@ zshrc:
 zsh-dir:
     @just _symlink {{justfile_directory()}}/zsh.d {{home_directory()}}/.zsh.d
 
-# set up ssh config and ensure a per-machine ed25519 key exists
+# set up ssh config and ensure a per-machine ecdsa key exists
 ssh: ssh-dir ssh-config ssh-key
 
 ssh-dir:
@@ -118,11 +118,11 @@ ssh-dir:
 ssh-config:
     @just _symlink {{justfile_directory()}}/ssh/config {{home_directory()}}/.ssh/config
 
-# generate a per-machine ed25519 key if one doesn't already exist
+# generate a per-machine ecdsa key if one doesn't already exist
 ssh-key:
     #!/usr/bin/env bash
     set -e
-    key={{home_directory()}}/.ssh/id_ed25519
+    key={{home_directory()}}/.ssh/id_ecdsa
     if [ -f "$key" ]; then
         echo "✓ $key already exists"
         echo ""
@@ -130,9 +130,9 @@ ssh-key:
         cat "$key.pub"
         exit 0
     fi
-    echo "→ Generating new ed25519 key for $USER@$(hostname -s)"
+    echo "→ Generating new ecdsa P-384 key for $USER@$(hostname -s)"
     echo "  (you will be prompted for a passphrase — pick a strong one and stash it in the Passwords app)"
-    ssh-keygen -t ed25519 -C "$USER@$(hostname -s)" -f "$key"
+    ssh-keygen -t ecdsa -b 384 -C "$USER@$(hostname -s)" -f "$key"
     ssh-add --apple-use-keychain "$key"
     pbcopy < "$key.pub"
     echo ""

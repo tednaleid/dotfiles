@@ -30,7 +30,7 @@ just formulae  # install homebrew formulae (git-lfs, ruff, shellcheck, sumpig, v
 
 ## SSH
 
-The `just ssh` recipe sets up `~/.ssh/config` as a symlink and ensures a per-machine `~/.ssh/id_ed25519` key exists.
+The `just ssh` recipe sets up `~/.ssh/config` as a symlink and ensures a per-machine `~/.ssh/id_ecdsa` key exists.
 
 The model is **one key per machine**. Private keys never sync between machines — each Mac generates its own on first run and the public key gets registered with the services that need it (GitHub, any servers). When you lose a machine, you revoke just that one key.
 
@@ -38,7 +38,7 @@ On first run on a new Mac, the recipe will:
 
 1. Create `~/.ssh` with `0700` perms
 2. Symlink `~/.ssh/config` to `ssh/config` in this repo
-3. If no `~/.ssh/id_ed25519` exists, run `ssh-keygen -t ed25519` interactively (pick a strong passphrase and stash it in the macOS Passwords app so it syncs via iCloud)
+3. If no `~/.ssh/id_ecdsa` exists, run `ssh-keygen -t ecdsa -b 384` interactively (pick a strong passphrase and stash it in the macOS Passwords app so it syncs via iCloud)
 4. Cache the passphrase in the login keychain via `ssh-add --apple-use-keychain`
 5. Copy the public key to the clipboard and print links to register it with GitHub
 
