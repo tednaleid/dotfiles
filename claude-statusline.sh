@@ -66,23 +66,52 @@ fi
 model=$(echo "$input" | jq -r '.model.display_name')
 
 # --- Context usage (color-coded progress bar) ---
-# used_percentage and context_window_size reflect current context, not cumulative session totals
+# total_input_tokens is the current context size. used_percentage is that size as a share of the
+# auto-compact window (about 400k on 1M models by default), so 100% is where auto-compact fires.
 used_pct=$(echo "$input" | jq -r '.context_window.used_percentage // empty')
 window_size=$(echo "$input" | jq -r '.context_window.context_window_size // 200000')
+used_tokens=$(echo "$input" | jq -r '.context_window.total_input_tokens // empty')
 
+# Shows 150000 as 150k and 1000000 as 1M
+short_tokens() {
+  local tokens=$1
+  if [ "$tokens" -ge 1000000 ] && [ $((tokens % 1000000)) -eq 0 ]; then
+    echo "$((tokens / 1000000))M"
+  elif [ "$tokens" -ge 1000 ]; then
+    echo "$((tokens / 1000))k"
+  else
+    echo "$tokens"
+  fi
+}
+
+has_pct=false
 if [ -n "$used_pct" ] && [ "$used_pct" != "null" ]; then
-  used_tokens=$(awk "BEGIN {printf \"%.0f\", $used_pct / 100 * $window_size}")
-else
-  used_tokens=0
+  has_pct=true
 fi
 
-if [ "$used_tokens" -ge 1000 ]; then
-  token_display="$((used_tokens / 1000))k"
-else
-  token_display="${used_tokens}"
+if [ -z "$used_tokens" ]; then
+  if $has_pct; then
+    used_tokens=$(awk "BEGIN {printf \"%.0f\", $used_pct / 100 * $window_size}")
+  else
+    used_tokens=0
+  fi
 fi
 
-if [ -n "$used_pct" ] && [ "$used_pct" != "null" ]; then
+token_display=$(short_tokens "$used_tokens")
+
+# The auto-compact window is not in the input. CLAUDE_CODE_AUTO_COMPACT_WINDOW names it when set;
+# otherwise it is worked out from tokens / percentage and rounded to the nearest 100k.
+compact_display=""
+if [ -n "${CLAUDE_CODE_AUTO_COMPACT_WINDOW:-}" ]; then
+  compact_display=" of ${CLAUDE_CODE_AUTO_COMPACT_WINDOW}"
+elif $has_pct && [ "$used_tokens" -gt 0 ] && awk "BEGIN {exit !($used_pct > 0)}"; then
+  compact_window=$(awk "BEGIN {printf \"%.0f\", int($used_tokens * 100 / $used_pct / 100000 + 0.5) * 100000}")
+  if [ "$compact_window" -gt 0 ]; then
+    compact_display=" of $(short_tokens "$compact_window")"
+  fi
+fi
+
+if $has_pct; then
   used_int=$(printf "%.0f" "$used_pct")
 else
   used_int=0
@@ -90,7 +119,7 @@ fi
 
 color_code="\033[$(ansi_color_at "$used_int")m"
 
-if [ -n "$used_pct" ] && [ "$used_pct" != "null" ]; then
+if $has_pct; then
   filled=$((used_int / 5))
   bar=""
   for ((i=0; i<20; i++)); do
@@ -101,7 +130,7 @@ if [ -n "$used_pct" ] && [ "$used_pct" != "null" ]; then
       bar+="\033[2;$(ansi_color_at $((i * 5)))m░\033[22m"
     fi
   done
-  context_display="${color_code}${token_display} [${bar}${color_code}] ${used_pct}%\033[0m"
+  context_display="${color_code}${token_display} [${bar}${color_code}] ${used_pct}%${compact_display}\033[0m"
 else
   context_display="${color_code}${token_display}\033[0m"
 fi
