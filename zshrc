@@ -274,6 +274,7 @@ mrreview() {
 morning-summary() {
   # red surface for the standup
   montty surface color red
+  montty surface name "$(date +%m-%d) morning summary"
 
   claude -n "morning-summary-$(date +%Y-%m-%d)" "/morning-summary${*:+ $*}"
 }
